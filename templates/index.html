@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Bangalore Route Traffic Prediction (Geoapify)</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <style>
+       body {
+    font-family: sans-serif;
+    display: flex;
+    height: 100vh;
+    margin: 0;
+}
+
+/* Sidebar Controls */
+.controls {
+    width: 400px;
+    padding: 1rem;
+    background-color: #f4f7f6;
+    overflow-y: auto;
+    border-right: 1px solid #ddd;
+}
+
+#map {
+    flex-grow: 1;
+}
+
+/* Headings */
+h1 {
+    color: #333;
+}
+
+/* Form Groups */
+.form-group {
+    margin-bottom: 1rem;
+}
+
+label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: bold;
+}
+
+/* Input Fields */
+select,
+input[type="date"] {
+    width: 100%;
+    padding: 0.75rem;
+    border: 1px solid #ccc;
+    border-radius: 5px;
+    box-sizing: border-box;
+}
+
+
+button {
+    width: 100%;
+    padding: 0.75rem;
+    background-color: #007bff;
+    color: white;
+    border: none;
+    font-size: 1rem;
+    cursor: pointer;
+    border-radius: 5px;
+}
+
+button:hover {
+    background-color: #0056b3;
+}
+
+
+#result {
+    margin-top: 1.5rem;
+    font-size: 1.1rem;
+    font-weight: bold;
+}
+
+    </style>
+</head>
+<body>
+    
+    <div class="controls">
+        <h1>Route Prediction</h1>
+        
+        <fieldset style="border: 1px solid #ccc; padding: 10px; border-radius: 5px; margin-bottom: 1rem;">
+            <legend> Start Location</legend>
+            <div class="form-group">
+                <label for="start-area">Start Area:</label>
+                <select id="start-area" onchange="updateRoads('start')"></select>
+            </div>
+            <div class="form-group">
+                <label for="start-road">Start Road/Intersection:</label>
+                <select id="start-road"></select>
+            </div>
+        </fieldset>
+
+        <fieldset style="border: 1px solid #ccc; padding: 10px; border-radius: 5px; margin-bottom: 1rem;">
+            <legend> Destination Location</legend>
+            <div class="form-group">
+                <label for="dest-area">Destination Area:</label>
+                <select id="dest-area" onchange="updateRoads('dest')"></select>
+            </div>
+            <div class="form-group">
+                <label for="dest-road">Destination Road/Intersection:</label>
+                <select id="dest-road"></select>
+            </div>
+        </fieldset>
+        
+        <div class="form-group">
+            <label for="date-input">Select Date:</label>
+            <input type="date" id="date-input">
+        </div>
+
+        <div class="form-group">
+            <label for="weather">Weather Conditions:</label>
+            <select id="weather">
+                <option value="Clear">Clear</option>
+                <option value="Overcast">Overcast</option>
+                <option value="Rain">Rain</option>
+                <option value="Fog">Fog</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="roadwork">Roadwork/Construction:</label>
+            <select id="roadwork">
+                <option value="No">No</option>
+                <option value="Yes">Yes</option>
+            </select>
+        </div>
+
+        <button onclick="predictRoute()">Predict Route Traffic</button>
+        <div id="result"></div>
+    </div>
+    
+    <div id="map"></div> <script>
+        // --- DATA (Global) ---
+        const areaRoadMap = {
+            "Indiranagar": ["100 Feet Road", "CMH Road"],
+            "Whitefield": ["Marathahalli Bridge", "ITPL Main Road"],
+            "Koramangala": ["Sony World Junction", "Sarjapur Road"],
+            "M.G. Road": ["Trinity Circle", "Anil Kumble Circle"],
+            "Jayanagar": ["Jayanagar 4th Block", "South End Circle"],
+            "Hebbal": ["Hebbal Flyover", "Ballari Road"],
+            "Yeshwanthpur": ["Yeshwanthpur Circle", "Tumkur Road"],
+            "Electronic City": ["Silk Board Junction", "Hosur Road"]
+        };
+        const areaCoordinates = {
+            "Indiranagar": [12.9719, 77.6412],
+            "Whitefield": [12.9698, 77.7499],
+            "Hebbal": [13.0355, 77.5970],
+            "Electronic City": [12.8452, 77.6602],
+            "Silk Board": [12.9176, 77.6226],
+            "Koramangala": [12.9352, 77.6245],
+            "M.G. Road": [12.974, 77.607],
+            "Jayanagar": [12.9308, 77.5838],
+            "Yeshwanthpur": [13.0233, 77.5528],
+            "Default": [12.9716, 77.5946]
+        };
+
+        // --- GLOBAL MAP VARIABLES ---
+        var map;
+        var routeLine = null;
+        // API KEY GLOBAL HAI
+        const geoapifyApiKey = "88f3fec8e3b14e3fa9c0134495822ecc";
+        
+        // --- PAGE LOAD HOTE HI SAB INITIALIZE KARO ---
+        window.onload = function() {
+            map = L.map('map').setView([12.9716, 77.5946], 12);
+
+            // Geoapify Tile Layer 
+            L.tileLayer(`https://maps.geoapify.com/v1/tile/osm-bright-grey/{z}/{x}/{y}.png?apiKey=${geoapifyApiKey}`, {
+                attribution: 'Powered by <a href="https://www.geoapify.com/" target="_blank">Geoapify</a> | <a href="https://openmaptiles.org/" target="_blank">© OpenMapTiles</a> <a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap</a> contributors'
+            }).addTo(map);
+
+            // Dropdowns 
+            const startAreaSelect = document.getElementById('start-area');
+            const destAreaSelect = document.getElementById('dest-area');
+            const allAreas = Object.keys(areaRoadMap);
+
+            allAreas.forEach(area => {
+                startAreaSelect.add(new Option(area, area));
+                destAreaSelect.add(new Option(area, area));
+            });
+            
+            updateRoads('start');
+            updateRoads('dest');
+
+            // Date field ko aaj par set karo 
+            const today = new Date().toISOString().split('T')[0];
+            document.getElementById('date-input').value = today;
+        };
+
+        // --- DEPENDENT DROPDOWN LOGIC  ---
+        function updateRoads(type) {
+            const areaSelect = document.getElementById(type + '-area');
+            const roadSelect = document.getElementById(type + '-road');
+            const selectedArea = areaSelect.value;
+            
+            roadSelect.innerHTML = "";
+            const roads = areaRoadMap[selectedArea];
+            roads.forEach(road => {
+                let option = new Option(road, road);
+                roadSelect.add(option);
+            });
+        }
+
+        // --- API CALL FUNCTION  ---
+        async function predictRoute() {
+            const resultDiv = document.getElementById('result');
+            resultDiv.textContent = "Loading prediction...";
+
+            // 1. Form se data lo (Same as before)
+            const startArea = document.getElementById('start-area').value;
+            const startRoad = document.getElementById('start-road').value;
+            const destArea = document.getElementById('dest-area').value;
+            const destRoad = document.getElementById('dest-road').value;
+            const weather = document.getElementById('weather').value;
+            const roadwork = document.getElementById('roadwork').value;
+            const selectedDateStr = document.getElementById('date-input').value;
+
+            if (!selectedDateStr) {
+                alert("Please select a date.");
+                resultDiv.textContent = "";
+                return;
+            }
+
+            const dateObj = new Date(selectedDateStr + "T00:00:00");
+            const year = dateObj.getFullYear();
+            const month = dateObj.getMonth() + 1;
+            const day = dateObj.getDate();
+            const weekday = dateObj.toLocaleDateString('en-US', { weekday: 'long' });
+
+            // 2. API endpoint 
+            try {
+                const response = await fetch('http://localhost:5000/predict_route', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        "start_area": startArea, "start_road": startRoad,
+                        "dest_area": destArea, "dest_road": destRoad,
+                        "weather": weather, "roadwork": roadwork,
+                        "year": year, "month": month, "day": day, "weekday": weekday
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.error) {
+                    resultDiv.textContent = `Error: ${result.error}`;
+                    resultDiv.style.color = "red";
+                } else {
+                    // 3. Result 
+                    let avg_congestion = result.average_congestion.toFixed(2);
+                    resultDiv.textContent = `Average Route Congestion: ${avg_congestion}%`;
+                    
+                    let color = "green";
+                    if (avg_congestion > 80) color = "red";
+                    else if (avg_congestion > 60) color = "orange";
+                    resultDiv.style.color = color;
+
+                    // 4. MAP PAR ROUTE LINE BANAO 
+                    if (routeLine) map.removeLayer(routeLine); 
+
+                    const startCoords = result.start_coords; // [lat, lon]
+                    const destCoords = result.dest_coords;   // [lat, lon]
+
+                    // Geoapify Routing API ko call karo
+                    const routingUrl = `https://api.geoapify.com/v1/routing?waypoints=${startCoords[0]},${startCoords[1]}|${destCoords[0]},${destCoords[1]}&mode=drive&apiKey=${geoapifyApiKey}`;
+                    
+                    const routingResponse = await fetch(routingUrl);
+                    const routeData = await routingResponse.json();
+
+                    // Nayi route line (GeoJSON) banao
+                    routeLine = L.geoJSON(routeData, {
+                        style: {
+                            color: color, // Hamare model ka predicted color
+                            weight: 5,
+                            opacity: 0.7
+                        }
+                    }).addTo(map);
+                    
+                    // Map ko line par zoom karo
+                    map.fitBounds(routeLine.getBounds());
+                }
+
+            } catch (err) {
+                resultDiv.textContent = "API call failed. (Kya app.py chal raha hai?)";
+                resultDiv.style.color = "red";
+            }
+        }
+    </script>
+</body>
+</html>
